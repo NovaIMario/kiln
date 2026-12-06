@@ -1,0 +1,9 @@
+{
+  "name": "kiln",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test",
+    "fuzz": "node scripts/fuzz.mjs"
+  }
+}

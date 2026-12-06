@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kiln playground</title>
+  <meta name="description" content="Kiln: a small typed language with a compiler to WebAssembly written from scratch in JavaScript. Edit, compile and run programs in your browser, read the WebAssembly they become, and race it against a reference interpreter.">
+  <meta name="theme-color" content="#c2410c">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23c2410c'/%3E%3Cpath d='M9 26V14a7 7 0 0 1 14 0v12' fill='none' stroke='white' stroke-width='3'/%3E%3Cpath d='M16 24c-2.2 0-3.5-1.6-3.5-3.4 0-2.4 2.3-3.3 3.5-6.1 1.2 2.8 3.5 3.7 3.5 6.1 0 1.8-1.3 3.4-3.5 3.4z' fill='%23fde68a'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="style.css">
+  <script>
+    try {
+      const t = localStorage.getItem('kiln-theme');
+      if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
+    } catch (e) { /* storage blocked: follow the system */ }
+  </script>
+  <script type="module" src="js/app.js"></script>
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="#" aria-label="Kiln, back to the top">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" class="logo-bg"/><path d="M9 26V14a7 7 0 0 1 14 0v12" fill="none" stroke="#fff" stroke-width="3"/><path d="M16 24c-2.2 0-3.5-1.6-3.5-3.4 0-2.4 2.3-3.3 3.5-6.1 1.2 2.8 3.5 3.7 3.5 6.1 0 1.8-1.3 3.4-3.5 3.4z" fill="#fde68a"/></svg>
+      <span>kiln</span>
+    </a>
+    <p class="tagline">A small typed language, compiled to WebAssembly in your browser by a compiler written from scratch.</p>
+    <nav class="links" aria-label="Sections">
+      <a href="#how">How it works</a>
+      <a href="#tested">Testing</a>
+      <a href="#language">Language</a>
+      <a href="https://github.com/NovaIMario/kiln">Source on GitHub</a>
+      <button id="theme" class="ghost" type="button" aria-label="Switch between light and dark">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z"/></svg>
+      </button>
+    </nav>
+  </header>
+
+  <main>
+    <section class="bench" aria-label="Playground">
+      <div class="pane source-pane">
+        <div class="bar">
+          <label class="field">
+            <span>Example</span>
+            <select id="example"></select>
+          </label>
+          <label class="check" title="Fold constants, drop checks that can never fail, and skip dead code">
+            <input type="checkbox" id="optimize" checked> Optimize
+          </label>
+          <span class="grow"></span>
+          <button id="share" type="button" class="ghost">Share</button>
+          <button id="compare" type="button" title="Run as WebAssembly, then in the interpreter, and compare (Ctrl+Shift+Enter)">Compare</button>
+          <button id="run" type="button" class="primary" title="Compile and run (Ctrl+Enter)">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5v11l9-5.5z"/></svg> Run
+          </button>
+        </div>
+        <div id="editor" class="editor-box"></div>
+        <div id="status" class="status" role="status"></div>
+      </div>
+
+      <div class="pane result-pane">
+        <div class="tabs" role="tablist" aria-label="Results">
+          <button role="tab" id="tab-output" aria-controls="panel-output" aria-selected="true">Output</button>
+          <button role="tab" id="tab-wat" aria-controls="panel-wat" aria-selected="false" tabindex="-1">WebAssembly</button>
+          <button role="tab" id="tab-binary" aria-controls="panel-binary" aria-selected="false" tabindex="-1">Binary</button>
+        </div>
+
+        <div class="panel" id="panel-output" role="tabpanel" aria-labelledby="tab-output">
+          <div class="runbar">
+            <span id="run-state" class="run-state">Press <b>Run</b> (Ctrl+Enter) to compile and run the program. <b>Compare</b> also runs it in the reference interpreter.</span>
+            <button id="stop" type="button" class="ghost small" hidden>Stop</button>
+          </div>
+          <div id="trap" class="trap" hidden role="alert"></div>
+          <div id="compare-result" class="compare" hidden></div>
+          <pre id="output" class="output" tabindex="0" aria-label="Program output"></pre>
+        </div>
+
+        <div class="panel" id="panel-wat" role="tabpanel" aria-labelledby="tab-wat" hidden>
+          <div class="panel-head">
+            <span id="wat-link" class="muted">Put the cursor on a line of source to find its instructions.</span>
+            <span id="wat-info" class="muted"></span>
+          </div>
+          <div id="wat" class="wat" tabindex="0" aria-label="The program in the WebAssembly text format"></div>
+        </div>
+
+        <div class="panel" id="panel-binary" role="tabpanel" aria-labelledby="tab-binary" hidden>
+          <div class="panel-head"><span id="bin-info" class="muted"></span></div>
+          <div class="binary">
+            <table id="sections" class="sections">
+              <caption class="sr-only">The module's sections and their sizes</caption>
+              <thead><tr><th scope="col">Section</th><th scope="col" class="num">Starts at</th><th scope="col" class="num">Bytes</th><th scope="col" class="share">Share of the module</th></tr></thead>
+              <tbody></tbody>
+            </table>
+            <pre id="hex" class="hex" tabindex="0" aria-label="Hex dump of the module"></pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="how" class="prose-section">
+      <h2>How it works</h2>
+      <p class="lede">Everything happens in this page, in plain JavaScript with no dependencies. Each stage below is one file, and the numbers are for the program in the editor, updated as you type.</p>
+      <ol class="pipeline">
+        <li>
+          <h3>Lexer</h3>
+          <p>Reads the text into tokens. Each one remembers its line and column, so any later error can point at the exact characters.</p>
+          <p class="stat" id="p-lex"></p>
+          <a href="https://github.com/NovaIMario/kiln/blob/main/js/lexer.js"><code>lexer.js</code></a>
+        </li>
+        <li>
+          <h3>Parser</h3>
+          <p>Builds a syntax tree: recursive descent for statements, precedence climbing for operators.</p>
+          <p class="stat" id="p-parse"></p>
+          <a href="https://github.com/NovaIMario/kiln/blob/main/js/parser.js"><code>parser.js</code></a>
+        </li>
+        <li>
+          <h3>Type checker</h3>
+          <p>Resolves every name, types every expression, gives each variable a slot, and explains mistakes in plain words.</p>
+          <p class="stat" id="p-check"></p>
+          <a href="https://github.com/NovaIMario/kiln/blob/main/js/check.js"><code>check.js</code></a>
+        </li>
+        <li>
+          <h3>Code generator</h3>
+          <p>Turns the tree into stack-machine instructions with structured control flow, and optionally optimizes.</p>
+          <p class="stat" id="p-gen"></p>
+          <a href="https://github.com/NovaIMario/kiln/blob/main/js/codegen.js"><code>codegen.js</code></a>
+        </li>
+        <li>
+          <h3>Assembler</h3>
+          <p>Encodes the module byte by byte: LEB128 integers, typed sections, and a name section for debuggers.</p>
+          <p class="stat" id="p-asm"></p>
+          <a href="https://github.com/NovaIMario/kiln/blob/main/js/wasm.js"><code>wasm.js</code></a>
+        </li>
+        <li>
+          <h3>Runner</h3>
+          <p>The browser compiles the bytes to machine code. A Web Worker runs them, so an endless loop can always be stopped.</p>
+          <p class="stat" id="p-run">Not run yet</p>
+          <a href="https://github.com/NovaIMario/kiln/blob/main/js/worker.js"><code>worker.js</code></a>
+        </li>
+      </ol>
+
+      <div class="notes">
+        <div>
+          <h3>The optimizer</h3>
+          <p>It folds constant expressions, using the same arithmetic as the interpreter. A division that would fail is left for run time, where it has to fail. It drops the zero check when the divisor is a non-zero constant. In <code>for i in 0..len(a)</code> it drops the bounds check on <code>a[i]</code>, unless the loop assigns to <code>a</code>: arrays never change length, and the loop variable can't be assigned. It also skips zero-filling new arrays, because the heap only grows, so fresh memory is already zero. Untick <b>Optimize</b> and look at the WebAssembly tab to see the difference.</p>
+        </div>
+        <div>
+          <h3>Errors that point at the source</h3>
+          <p>Every operation that can fail at run time is checked explicitly. That covers int division, array indexes and allocation. Each check passes a site number to the host, and the host maps it back to a line and column. So a WebAssembly trap becomes "Index 5 is out of bounds for an array of length 3, at line 12, column 9", and the editor underlines the expression.</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="tested" class="prose-section">
+      <h2>Tested against itself</h2>
+      <p class="lede">Kiln's meaning is written down twice: once in the compiler, and once in a <a href="https://github.com/NovaIMario/kiln/blob/main/js/interp.js">reference interpreter</a> that walks the syntax tree directly and aims to be obviously right rather than fast.</p>
+      <div class="notes">
+        <div>
+          <h3>Differential fuzzing</h3>
+          <p>A <a href="https://github.com/NovaIMario/kiln/blob/main/js/fuzz.js">fuzzer</a> writes random well-typed programs and runs each one three ways: in the interpreter, compiled, and compiled with optimizations. The programs have nested loops, arrays, function calls, shadowed names, integer overflow, division by zero and out-of-bounds indexes. The three runs must print the same characters, and a run-time error must be the same error at the same position. The interpreter even mirrors the heap byte for byte, so running out of memory happens at the same allocation. A failing program is cut down line by line to a short one that still fails.</p>
+          <p>Every push runs 300 programs, and every night CI runs 20,000 new ones.</p>
+          <p><button id="random" type="button">Load a random test program</button> <span class="muted">and compare the two runs yourself</span></p>
+        </div>
+        <div>
+          <h3>What it caught</h3>
+          <p>On its very first run, the fuzzer found a real bug. An empty string literal <code>""</code> has length zero, so it starts at the same address as the next string in memory. The host cached decoded strings by address alone, so after printing <code>""</code>, the next string at that address printed as nothing too. The cache is now keyed by address and length.</p>
+          <p>Run on 20,000 programs instead of 3,000, it found a second. New memory is already zero, so the optimizer skips storing zeros into a fresh array. It tested for zero with JavaScript's <code>===</code>, which says <code>-0 === 0</code>, but the bits of <code>-0.0</code> are not all zero: <code>[-0.0; 2]</code> came out as <code>[0.0, 0.0]</code>. Both cases are now regression tests.</p>
+          <h3>Known answers</h3>
+          <p>The examples check results against known values. There are 78,498 primes below a million, and 92 ways to place 8 queens. Collatz from 6,171 takes 261 steps. The n-body example reproduces the Benchmarks Game's published energies, −0.169075164 and −0.169087605, to all nine places.</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="language" class="prose-section">
+      <h2>The language</h2>
+      <div class="ref">
+        <div>
+          <h3>Types</h3>
+          <dl>
+            <dt><code>int</code></dt><dd>32-bit two's complement. Arithmetic wraps around, like the CPU's.</dd>
+            <dt><code>float</code></dt><dd>64-bit IEEE 754. Ints and floats never mix silently: convert with <code>as</code>.</dd>
+            <dt><code>bool</code></dt><dd><code>true</code> or <code>false</code>. Conditions must be bools.</dd>
+            <dt><code>[T]</code></dt><dd>An array of <code>T</code>: fixed length, every index checked, passed by reference. <code>[1, 2, 3]</code> or <code>[v; n]</code>, which evaluates <code>v</code> once per element, so <code>[[0; 3]; 3]</code> has three separate rows.</dd>
+          </dl>
+        </div>
+        <div>
+          <h3>Statements</h3>
+<pre class="snippet"><code>let x = 1;            // fixed
+let mut total = 0.0;  // can change
+let n: int = 10;      // with a type
+if a &lt; b { ... } else { ... }
+if a == b { ... } else if a &lt; b { ... }
+while i &lt; n { ... }
+for i in 0..n { ... } // 0 to n - 1
+break;  continue;  return x;
+fn gcd(a: int, b: int) -&gt; int { ... }</code></pre>
+          <p>A <code>for</code> loop evaluates its bounds once, before the first pass.</p>
+        </div>
+        <div>
+          <h3>Operators, loosest first</h3>
+          <p class="ops"><code>||</code> <code>&amp;&amp;</code> <code>== !=</code> <code>&lt; &lt;= &gt; &gt;=</code> <code>|</code> <code>^</code> <code>&amp;</code> <code>&lt;&lt; &gt;&gt;</code> <code>+ -</code> <code>* / %</code> <code>as</code> then unary <code>- ! ~</code>. Assignments: <code>= += -= *= /= %= &amp;= |= ^= &lt;&lt;= &gt;&gt;=</code>.</p>
+          <h3>Built-ins</h3>
+          <p><code>print(a, b, ...)</code> prints its arguments with spaces between them and a newline after. <code>putc(code)</code> prints one character. <code>len(a)</code>, <code>sqrt(x)</code>, <code>abs</code>, <code>min</code> and <code>max</code> work on ints and floats.</p>
+          <h3>Run-time errors</h3>
+          <p>Division by zero, <code>-2147483648 / -1</code>, an index out of bounds, a negative array length, running out of the 256 MiB heap (arrays are never freed), stack overflow, and <code>putc</code> of something that isn't a character. <code>float as int</code> never fails: it truncates and saturates, and NaN becomes 0.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <p><b>kiln</b> by Wen Bin Yang · <a href="https://github.com/NovaIMario/kiln">source on GitHub</a> · plain JavaScript, no dependencies, no build step · see the <a href="https://webassembly.github.io/spec/core/">WebAssembly specification</a></p>
+  </footer>
+  <div id="toast" class="toast" role="status" hidden></div>
+</body>
+</html>
